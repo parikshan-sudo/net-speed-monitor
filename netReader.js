@@ -103,6 +103,33 @@ export function getOperstate(iface) {
 }
 
 /**
+ * Determine whether an interface is administratively up and has link carrier.
+ * Many USB tethering drivers (RNDIS, CDC Ethernet, NCM) and tunnel interfaces
+ * report operstate "unknown" even while actively passing traffic.
+ *
+ * @param {string} iface
+ * @returns {boolean}
+ */
+export function isInterfaceUp(iface) {
+    const operstate = getOperstate(iface);
+    if (operstate === 'up')
+        return true;
+    if (operstate !== 'unknown')
+        return false;
+
+    const flagsRaw = readSysFile(`/sys/class/net/${iface}/flags`);
+    if (flagsRaw === null)
+        return false;
+
+    const flags = parseInt(flagsRaw, 16);
+    if (!isFinite(flags) || (flags & 0x1) === 0)
+        return false; // IFF_UP not set
+
+    const carrier = readSysFile(`/sys/class/net/${iface}/carrier`);
+    return carrier === null || carrier === '1';
+}
+
+/**
  * Return the default-route interface by parsing the kernel route table.
  * Falls back to the first non-virtual UP interface if the route file
  * is unavailable.
@@ -126,7 +153,7 @@ export function detectDefaultInterface() {
 
     // Method 2: First UP non-virtual interface.
     for (const iface of listInterfaces()) {
-        if (!isVirtualInterface(iface) && getOperstate(iface) === 'up')
+        if (!isVirtualInterface(iface) && isInterfaceUp(iface))
             return iface;
     }
 
@@ -141,6 +168,7 @@ export function detectDefaultInterface() {
  */
 export function getInterfaceType(iface) {
     if (iface.startsWith('eth') || iface.startsWith('en'))  return 'Ethernet';
+    if (iface.startsWith('usb') || iface.startsWith('rndis')) return 'USB Tethering';
     if (iface.startsWith('wl'))                              return 'Wi-Fi';
     if (iface.startsWith('ww') || iface.startsWith('mb'))   return 'Mobile';
     if (iface.startsWith('tun') || iface.startsWith('tap')) return 'VPN/Tunnel';
@@ -270,7 +298,7 @@ export class NetReader {
         }
 
         const operstate = getOperstate(iface);
-        if (operstate !== 'up') {
+        if (!isInterfaceUp(iface)) {
             this._reset();
             return this._noData(iface, operstate);
         }

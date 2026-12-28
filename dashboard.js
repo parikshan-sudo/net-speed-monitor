@@ -26,7 +26,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { formatSpeed, formatBytes, formatDuration, formatDateTime } from './utils.js';
-import { listInterfaces, getInterfaceType, getOperstate, detectDefaultInterface } from './netReader.js';
+import { listInterfaces, getInterfaceType, getOperstate, isInterfaceUp, detectDefaultInterface } from './netReader.js';
 import { SpeedTester } from './speedTest.js';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -582,12 +582,12 @@ class Dashboard extends PanelMenu.Button {
 
         // Sort interfaces:
         // 1. Up/active interfaces first
-        // 2. Physical (en/wl) before virtual (docker/br/veth/lo)
+        // 2. Physical (en/wl/usb/rndis) before virtual (docker/br/veth/lo)
         const sortedIfaces = [...ifaces].sort((a, b) => {
-            const stateA = getOperstate(a);
-            const stateB = getOperstate(b);
-            if (stateA === 'up' && stateB !== 'up') return -1;
-            if (stateA !== 'up' && stateB === 'up') return 1;
+            const upA = isInterfaceUp(a);
+            const upB = isInterfaceUp(b);
+            if (upA && !upB) return -1;
+            if (!upA && upB) return 1;
 
             const isVirtA = a.startsWith('lo') || a.startsWith('docker') || a.startsWith('br-') || a.startsWith('veth');
             const isVirtB = b.startsWith('lo') || b.startsWith('docker') || b.startsWith('br-') || b.startsWith('veth');
@@ -598,7 +598,7 @@ class Dashboard extends PanelMenu.Button {
         });
 
         for (const iface of sortedIfaces) {
-            const state = getOperstate(iface);
+            const state = isInterfaceUp(iface) ? 'up' : getOperstate(iface);
             const type  = getInterfaceType(iface);
             const lbl   = `${iface}  (${type}, ${state})`;
             const btn   = this._ifaceButton(lbl, current === iface, () => {
@@ -651,7 +651,7 @@ class Dashboard extends PanelMenu.Button {
             return;
         }
         this._ciTypeVal.set_text(getInterfaceType(iface));
-        this._ciStateVal.set_text(getOperstate(iface));
+        this._ciStateVal.set_text(isInterfaceUp(iface) ? 'up' : getOperstate(iface));
 
         // Read link speed from sysfs if available.
         try {
